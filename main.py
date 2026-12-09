@@ -17,14 +17,29 @@ from bisect import bisect_right
 
 CAP = 2000000  # bound from the rules: n * W or n * total value <= this
 
+# Loop form for the capacity DP, picked by measurement on CPython 3.13
+# (n * W ~= 2,000,000, the bound): the explicit reverse loop wins while
+# W <= ~384 (1.05x at W=320, 1.19x at W=64, 1.64x at W=8) and the
+# comprehension wins above ~448 (0.94x-0.95x). Threshold 320 sits on the
+# loop side with margin; at W <= 320 the comprehension's per-item slice
+# copies and list allocations cost more than the Python-level loop.
+LOOP_W_MAX = 320
+
 
 def dp_capacity(items, W):
     dp = [0] * (W + 1)
-    for w, v in items:
-        # new list from the old dp: 0/1 semantics, comprehension runs
-        # at C speed for the loop itself.
-        dp[w:] = [a if a >= b + v else b + v
-                  for a, b in zip(dp[w:], dp)]
+    if W <= LOOP_W_MAX:
+        for w, v in items:
+            for c in range(W, w - 1, -1):
+                nv = dp[c - w] + v
+                if nv > dp[c]:
+                    dp[c] = nv
+    else:
+        for w, v in items:
+            # new list from the old dp: 0/1 semantics, comprehension runs
+            # at C speed for the loop itself.
+            dp[w:] = [a if a >= b + v else b + v
+                      for a, b in zip(dp[w:], dp)]
     return dp[W]
 
 
